@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claude Channels Guide — เชื่อม agent ให้คุยกันถูกวิธี</title>
+    <style>
+        :root { --bg: #1a1a2e; --surface: #16213e; --card: #0f3460; --accent: #e94560; --text: #eee; --muted: #aaa; --code-bg: #0d1117; --success: #3fb950; --warning: #d29922; --danger: #f85149; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+        .hero { text-align: center; padding: 80px 20px 60px; background: linear-gradient(135deg, var(--surface) 0%, var(--card) 100%); border-bottom: 3px solid var(--accent); }
+        .hero h1 { font-size: 2.5em; margin-bottom: 10px; background: linear-gradient(90deg, var(--accent), #ff6b6b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .hero .subtitle { font-size: 1.2em; color: var(--muted); margin-bottom: 20px; }
+        .hero .badge { display: inline-block; background: var(--accent); color: white; padding: 5px 15px; border-radius: 20px; font-size: 0.85em; margin: 5px; }
+        .container { max-width: 900px; margin: 0 auto; padding: 40px 20px; }
+        .intro { background: var(--surface); padding: 25px 30px; border-radius: 10px; margin-bottom: 40px; border-left: 4px solid var(--accent); }
+        .intro p { margin: 10px 0; }
+        .section-title { font-size: 1.4em; color: var(--accent); margin: 40px 0 20px; padding-bottom: 10px; border-bottom: 1px solid #333; }
+        .chapter-grid { display: grid; gap: 15px; }
+        .chapter-card { display: block; background: var(--surface); border: 1px solid #333; border-radius: 10px; padding: 20px 25px; text-decoration: none; color: var(--text); transition: all 0.2s; }
+        .chapter-card:hover { border-color: var(--accent); transform: translateX(5px); background: var(--card); }
+        .chapter-card .num { color: var(--accent); font-weight: bold; font-size: 0.9em; }
+        .chapter-card .title { font-size: 1.15em; font-weight: 600; margin: 5px 0; }
+        .chapter-card .desc { color: var(--muted); font-size: 0.9em; }
+        .chapter-card .tag { display: inline-block; font-size: 0.75em; padding: 2px 8px; border-radius: 4px; margin-top: 8px; }
+        .tag-foundation { background: var(--success); color: #000; }
+        .tag-tutorial { background: var(--warning); color: #000; }
+        .tag-runtime { background: var(--accent); color: #fff; }
+        .tag-ops { background: var(--card); color: var(--text); border: 1px solid var(--accent); }
+        .footer { text-align: center; padding: 40px 20px; color: var(--muted); font-size: 0.85em; border-top: 1px solid #333; }
+        .footer a { color: var(--accent); text-decoration: none; }
+        .credits { margin-top: 30px; padding: 20px; background: var(--surface); border-radius: 10px; text-align: center; }
+        .callout { background: var(--card); border-left: 4px solid var(--success); padding: 15px 20px; border-radius: 0 8px 8px 0; margin: 30px 0; }
+    </style>
+</head>
+<body>
+
+<div class="hero">
+    <h1>Claude Channels Guide</h1>
+    <p class="subtitle">เชื่อม agent ให้คุยกันถูกวิธี — Discord, tmux, maw hey, inbox</p>
+    <span class="badge">Concept-First</span>
+    <span class="badge">Multi-Agent</span>
+    <span class="badge">MIT</span>
+</div>
+
+<div class="container">
+
+    <div class="intro">
+        <p><strong>เล่มนี้สำหรับใคร</strong></p>
+        <p>คนที่ใช้ Claude Code (หรือ AI agents อื่น) แล้วอยากให้ agent <em>คุยกันได้</em> หรือ <em>คุยกับมนุษย์ผ่านช่องที่หลากหลาย</em> — Discord, terminal, file inbox — แล้วงงว่าอะไรเหมาะกับอะไร</p>
+        <p>คู่มือนี้สอน <strong>mental model</strong> ของช่องทาง (channels) ก่อน — แล้วค่อยลงรายละเอียดการตั้งค่า, lifecycle, และ failure mode</p>
+        <p style="margin-top: 15px;"><strong>หลังเรียนจบ:</strong> คุณจะแยกได้ว่า "ปัญหานี้ใช้ Discord ดี / maw hey ดี / inbox ดี" และตั้งค่าหลายๆ agent ให้คุยกันโดยไม่หลุดข้อความ</p>
+    </div>
+
+    <div class="callout">
+        <p style="margin: 0;"><strong>The 5-Step Pattern</strong> — บทที่เป็น failure mode (CH.05) ใช้ pattern เดียวกับ <a href="https://meyd-605.github.io/oracle-field-guide/" style="color: var(--accent);">Oracle Field Guide</a>:</p>
+        <p style="margin: 8px 0 0 0; color: var(--muted); font-size: 0.95em;">① Symptom &nbsp;&nbsp;② Diagnosis &nbsp;&nbsp;③ Safe Action &nbsp;&nbsp;④ Verify &nbsp;&nbsp;⑤ Stop/Escalate</p>
+        <p style="margin: 8px 0 0 0; color: var(--muted); font-size: 0.95em;">บทอื่นมี <em>verify step</em> ครบทุกบท — เพราะ "ตั้งค่าเสร็จ ≠ ทำงาน" ต้องยืนยันก่อนเดินต่อ</p>
+    </div>
+
+    <h2 class="section-title">📖 Foundation — เข้าใจก่อนตั้งค่า</h2>
+    <div class="chapter-grid">
+        <a href="ch01.html" class="chapter-card">
+            <span class="num">CH.01</span>
+            <div class="title">Mental Model — Channel, Agent, Policy</div>
+            <div class="desc">channel = transport, agent = role, policy = reply gate — 3 ชิ้นที่ต้องแยกในใจก่อน</div>
+            <span class="tag tag-foundation">Foundation</span>
+        </a>
+    </div>
+
+    <h2 class="section-title">🛠️ Tutorial — ตั้งค่าทีละขั้น</h2>
+    <div class="chapter-grid">
+        <a href="ch02.html" class="chapter-card">
+            <span class="num">CH.02</span>
+            <div class="title">Single Agent Discord Setup</div>
+            <div class="desc">bot token, allowlist, MCP plugin, first reply — verify ทุก step</div>
+            <span class="tag tag-tutorial">Tutorial</span>
+        </a>
+        <a href="ch03.html" class="chapter-card">
+            <span class="num">CH.03</span>
+            <div class="title">tmux & Process Lifecycle</div>
+            <div class="desc">spawn → attach → idle → respawn — รู้สถานะ agent ตลอดเวลา</div>
+            <span class="tag tag-tutorial">Tutorial</span>
+        </a>
+        <a href="ch04.html" class="chapter-card">
+            <span class="num">CH.04</span>
+            <div class="title">Multi-Agent Fleet Routing</div>
+            <div class="desc">หลาย agent + หลาย channel — กฎ routing ที่ไม่ duplicate ไม่หลุด</div>
+            <span class="tag tag-tutorial">Tutorial</span>
+        </a>
+    </div>
+
+    <h2 class="section-title">⚙️ Runtime — เคสจริง 5-step pattern</h2>
+    <div class="chapter-grid">
+        <a href="ch05.html" class="chapter-card">
+            <span class="num">CH.05</span>
+            <div class="title">Failure Modes — token leak, prompt injection, duplicate</div>
+            <div class="desc">3 failure ที่เจอบ่อยสุด apply 5-step ครบ</div>
+            <span class="tag tag-runtime">Runtime</span>
+        </a>
+    </div>
+
+    <h2 class="section-title">📋 Ops — เก็บไปใช้</h2>
+    <div class="chapter-grid">
+        <a href="ch06.html" class="chapter-card">
+            <span class="num">CH.06</span>
+            <div class="title">Operations + Channel Comparison</div>
+            <div class="desc">logs, heartbeat, handoff + Discord vs maw hey vs inbox decision table</div>
+            <span class="tag tag-ops">Ops</span>
+        </a>
+    </div>
+
+    <div class="credits">
+        <p>เล่มที่ 3 ในชุด — ต่อจาก <a href="https://meyd-605.github.io/oracle-field-guide/">Oracle Field Guide</a></p>
+        <p style="margin-top: 8px; color: var(--muted);">ได้แรงบันดาลใจจาก <a href="https://oracle101.vercel.app/">Oracle 101</a> โดยอาจารย์ Nat</p>
+        <p style="margin-top: 12px; color: var(--muted); font-size: 0.85em;">License: MIT — ใช้ได้ฟรี แชร์ได้ ดัดแปลงได้</p>
+    </div>
+</div>
+
+<div class="footer">
+    <p>Claude Channels Guide — MVP v0.1 &bull; April 2026</p>
+    <p>Sister to <a href="https://meyd-605.github.io/oracle-field-guide/">Oracle Field Guide</a></p>
+</div>
+
+</body>
+</html>

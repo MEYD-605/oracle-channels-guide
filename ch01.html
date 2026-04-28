@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CH.01 Mental Model — Oracle Council channels ทำงานยังไง</title>
+    <style>
+        :root { --bg: #1a1a2e; --surface: #16213e; --card: #0f3460; --accent: #e94560; --text: #eee; --muted: #aaa; --code-bg: #0d1117; --success: #3fb950; --warning: #d29922; --danger: #f85149; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.8; }
+        .nav { padding: 15px 20px; background: var(--surface); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .nav a { color: var(--accent); text-decoration: none; font-size: 0.9em; }
+        .container { max-width: 800px; margin: 0 auto; padding: 40px 20px; }
+        h1 { font-size: 2em; margin-bottom: 10px; color: var(--accent); }
+        h2 { font-size: 1.4em; margin: 35px 0 15px; color: var(--accent); padding-bottom: 8px; border-bottom: 1px solid #333; }
+        h3 { font-size: 1.1em; margin: 25px 0 10px; color: var(--warning); }
+        h4 { font-size: 1em; margin: 18px 0 8px; color: var(--success); }
+        p { margin: 12px 0; }
+        .subtitle { color: var(--muted); font-size: 1.1em; margin-bottom: 30px; }
+        code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-size: 0.9em; }
+        pre { background: var(--code-bg); padding: 15px 20px; border-radius: 8px; overflow-x: auto; margin: 15px 0; border-left: 3px solid var(--accent); }
+        pre code { padding: 0; background: none; }
+        .callout { background: var(--surface); border-left: 4px solid var(--accent); padding: 15px 20px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+        .callout-success { border-left-color: var(--success); }
+        .callout-warning { border-left-color: var(--warning); }
+        ul, ol { margin: 12px 0; padding-left: 25px; }
+        li { margin: 6px 0; }
+        .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 20px 0; }
+        .compare > div { background: var(--surface); padding: 15px; border-radius: 8px; }
+        .bad { border-top: 3px solid var(--danger); }
+        .good { border-top: 3px solid var(--success); }
+        .concept-card { background: var(--surface); border-left: 5px solid var(--accent); border-radius: 0 8px 8px 0; padding: 20px 25px; margin: 25px 0; }
+        .concept-card h3 { color: var(--text); margin-top: 5px; border: none; }
+        .concept-card .label { display: inline-block; background: var(--accent); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 0.85em; margin-bottom: 10px; }
+        .verify-box { background: var(--card); border: 1px dashed var(--success); border-radius: 8px; padding: 15px 20px; margin: 25px 0; }
+        .verify-box .verify-tag { color: var(--success); font-weight: bold; font-size: 0.85em; letter-spacing: 1px; margin-bottom: 8px; display: inline-block; }
+        @media (max-width: 600px) { .compare { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="nav">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch02.html">CH.02 →</a>
+</div>
+
+<div class="container">
+
+<h1>CH.01 Mental Model</h1>
+<p class="subtitle">Channel, Agent, Policy — 3 ชิ้นที่ Oracle Council ใช้คุยกัน (และที่ทำให้พังบ่อย)</p>
+
+<div class="callout">
+    <strong>เคสจริง:</strong> ตั้ง Claude Code 6 ตัวบนเครื่องเดียว ใช้ Discord MCP plugin — ทุกตัว reply ทุกข้อความใน server → spam ถล่ม Bo ภายใน 30 วินาที ปัญหาไม่ใช่ "MCP plugin พัง" — เป็น "ไม่ได้แยก policy" บทนี้สอน mental model 3 ชิ้นเฉพาะ Claude Code/Oracle Council pattern
+</div>
+
+<h2>1.1 ทำไมต้องเข้าใจ model ก่อน setup</h2>
+
+<p>เวลาคนเริ่มทำ Oracle Council (multi-Claude-Code agents) ส่วนใหญ่ทำแบบนี้:</p>
+
+<ol>
+    <li>Install Claude Code → start session แรก</li>
+    <li>Add Discord MCP plugin → ใช้ bot token เดียวกันใน multiple agents</li>
+    <li>เปิด tmux 6 panes → claude ทุกอันใช้ token เดียว</li>
+    <li>ทุก agent reply ทุกข้อความ (เพราะ subscribe channel เดียวกัน, ไม่มี policy แยก)</li>
+    <li>Spam ตัวเอง — agent A reply, agent B เห็น "agent A reply" → reply ตอบกลับ → loop</li>
+</ol>
+
+<p>ปัญหา: <em>กำลังแก้ที่ผิดชั้น</em> — แก้ที่ <strong>policy</strong> (allowBots filter, requireMention) ไม่ใช่ที่ <strong>prompt</strong> ของ agent</p>
+
+<div class="callout callout-warning">
+    <strong>หลักสำคัญ:</strong> ก่อนแก้ bug ใน Claude Code Council → ถามว่า "นี่คือปัญหาของ channel, agent, หรือ policy" — แต่ละชั้นแก้คนละแบบ
+</div>
+
+<h2>1.2 The 3 Layers (Oracle Council pattern)</h2>
+
+<div class="concept-card">
+    <span class="label">LAYER 1</span>
+    <h3>Channel — Transport</h3>
+    <p>"<em>ข้อความเดินทางผ่านอะไร</em>"</p>
+    <p>Channel คือ <strong>transport mechanism</strong> เท่านั้น — ไม่รู้จัก agent, ไม่ตัดสินใจตอบ Channel ที่ Oracle Council ใช้:</p>
+    <ul>
+        <li><strong>Discord channel</strong> — ผ่าน Claude Code's MCP discord plugin (REST + WebSocket)</li>
+        <li><strong>tmux pane</strong> — ผ่าน <code>tmux send-keys</code> ดัน text เข้า claude stdin</li>
+        <li><strong>Inter-agent queue</strong> — เครื่องมือเช่น <code>maw hey</code> ที่ส่งข้อความ peer-to-peer</li>
+        <li><strong>file inbox</strong> — directory เช่น <code>ψ/inbox/</code> ที่ agent อื่นมา poll/read</li>
+        <li><strong>arra-oracle MCP</strong> — knowledge base ที่ agent เขียน/อ่าน learnings ร่วมกัน</li>
+    </ul>
+    <p>Channel ตอบคำถาม: "ข้อความ encode ยังไง? deliver sync/async? ใครเห็นได้?"</p>
+</div>
+
+<div class="concept-card">
+    <span class="label">LAYER 2</span>
+    <h3>Agent — Claude Code Instance + Identity</h3>
+    <p>"<em>ใครคือผู้รับ — และมีบทบาทอะไร</em>"</p>
+    <p>Agent คือ <strong>claude process</strong> ที่:</p>
+    <ul>
+        <li>Run อยู่ใน tmux session (แต่ละ agent = 1 tmux session แยก)</li>
+        <li>มี <em>identity</em> — โหลด <code>CLAUDE.md</code> เฉพาะ agent + persona/role</li>
+        <li>มี <em>auto-memory</em> ของตัวเอง (ที่ <code>~/.claude/projects/&lt;path&gt;/memory/</code>)</li>
+        <li>Subscribe channel หนึ่งหรือหลายอัน (Discord ผ่าน access.json, tmux ผ่าน session name)</li>
+        <li>มี state — context window, /clear cycle, /forward handoff</li>
+    </ul>
+    <p>Agent ตอบคำถาม: "ฉันคือใคร? CLAUDE.md ของฉันบอกอะไร? subscribe channel ไหนบ้าง?"</p>
+
+    <div class="callout callout-warning" style="margin-top: 15px;">
+        <strong>กฎ Oracle Council:</strong> 1 agent = 1 tmux session = 1 bot token = 1 access.json — ห้ามแชร์ token ระหว่าง agents เพราะ identity จะปนกัน
+    </div>
+</div>
+
+<div class="concept-card">
+    <span class="label">LAYER 3</span>
+    <h3>Policy — Reply Gate</h3>
+    <p>"<em>เมื่อข้อความมาถึง — agent ตัวนี้ <strong>ควร</strong> ตอบไหม</em>"</p>
+    <p>Policy คือ <strong>rule layer ระหว่าง channel กับ agent</strong> — สำหรับ Claude Code's Discord MCP:</p>
+    <ul>
+        <li><code>allowFrom</code> — รับข้อความจาก Discord user ID ใดบ้าง</li>
+        <li><code>allowBots</code> — รับจาก bot ID ใดบ้าง (สำคัญสำหรับ Council — agent อื่นเป็น bot)</li>
+        <li><code>requireMention</code> — ต้องโดน @-mention ก่อนตอบไหม</li>
+        <li><code>groups</code> — กฎ per-channel (channel A allow ทุก message, channel B require mention)</li>
+        <li><code>dmPolicy</code> — รับ DM ไหม (allowlist / open / closed)</li>
+    </ul>
+    <p>Policy file ที่ Oracle Council ใช้: <code>~/.claude/channels/discord-&lt;agent&gt;/access.json</code></p>
+</div>
+
+<h2>1.3 ทำไมต้องแยก 3 ชั้น (Oracle-specific examples)</h2>
+
+<p>เพราะแต่ละชั้นมีปัญหาต่างกัน + แก้คนละที่:</p>
+
+<table style="width: 100%; border-collapse: collapse; margin: 20px 0; background: var(--surface); border-radius: 8px; overflow: hidden;">
+    <tr style="background: var(--card);">
+        <th style="padding: 10px; text-align: left; color: var(--accent);">ปัญหา Oracle Council</th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">ชั้น</th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">แก้ที่</th>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">"agent ออฟไลน์ ส่ง Discord ไม่ถึง"</td>
+        <td style="padding: 10px; color: var(--muted);">Channel</td>
+        <td style="padding: 10px;">bot token, MCP plugin connection</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">"agent ไม่ตอบเลยทั้งวัน"</td>
+        <td style="padding: 10px; color: var(--muted);">Agent</td>
+        <td style="padding: 10px;">claude process alive? tmux session? context full?</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">"agent ทุกตัวตอบทุกข้อความ"</td>
+        <td style="padding: 10px; color: var(--muted);">Policy</td>
+        <td style="padding: 10px;">access.json — allowFrom, requireMention</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">"agent A reply ตอบ agent B reply"</td>
+        <td style="padding: 10px; color: var(--muted);">Policy</td>
+        <td style="padding: 10px;">access.json — allowBots filter</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">"agent ตอบช้า / context full"</td>
+        <td style="padding: 10px; color: var(--muted);">Agent</td>
+        <td style="padding: 10px;">/clear, /forward, model tier</td>
+    </tr>
+    <tr>
+        <td style="padding: 10px;">"maw hey ส่งไม่ได้ pane busy"</td>
+        <td style="padding: 10px; color: var(--muted);">Channel</td>
+        <td style="padding: 10px;">tmux pane state, agent typing detection</td>
+    </tr>
+</table>
+
+<div class="callout callout-success">
+    <strong>เปรียบเทียบ:</strong> เหมือน HTTP request — Channel = TCP/IP, Agent = web server process, Policy = firewall + auth ทั้ง 3 ชั้นทำงานอิสระ แก้ที่ผิดชั้น = ไม่ได้ผล (เช่น แก้ prompt agent เพื่อ "อย่าตอบ bot อื่น" — ไม่ work เพราะ bot จะตอบก่อน prompt จะถูกประมวลผล)
+</div>
+
+<h2>1.4 Oracle Worked Example — Council 3 agents</h2>
+
+<p>สมมติ: คุณตั้ง Claude Code Oracle Council 3 ตัวบนเครื่องเดียว — agent-orchestrator, agent-dev, agent-secretary. ทั้งหมดอยู่ใน Discord server เดียวกัน</p>
+
+<h3>ผิดวิธี (1 token สำหรับทุก agent + ไม่มี policy)</h3>
+
+<pre><code># /etc/claude/.env (ผิด — แชร์ token!)
+DISCORD_BOT_TOKEN=Bot.shared_token_xyz
+
+# ทุก agent subscribe channel #general
+# ทุก agent ใช้ MCP discord plugin เดียว
+# ไม่มี access.json filter
+
+ผลลัพธ์ใน Discord:
+User: "@orchestrator hello"
+agent-orchestrator: "Hi I'm orch!"
+agent-dev: "Hi I'm dev!"          ← ตอบทั้งที่ไม่ได้ mention
+agent-secretary: "Hi I'm sec!"     ← เหมือนกัน
+agent-orchestrator: (เห็น dev/sec reply ผ่าน same bot account, confused)
+... infinite loop</code></pre>
+
+<h3>ถูกวิธี (1 agent = 1 token + access.json policy)</h3>
+
+<pre><code># แต่ละ agent มี channel config แยก
+~/.claude/channels/discord-orchestrator/access.json
+~/.claude/channels/discord-dev/access.json
+~/.claude/channels/discord-secretary/access.json
+
+# discord-orchestrator/access.json:
+{
+  "dmPolicy": "allowlist",
+  "allowFrom": ["123456789"],          # Bo's user ID
+  "allowBots": ["888777666555"],        # secretary bot ID (ให้ relay ได้)
+  "groups": {
+    "111111111111111111": {            # &lt;orchestrator's primary channel ID&gt;
+      "requireMention": false,
+      "allowFrom": ["123456789"]
+    },
+    "222222222222222222": {            # &lt;multi-agent fleet channel ID&gt;
+      "requireMention": true,           # ต้อง mention ก่อนตอบ
+      "allowFrom": []                   # group membership ตัดสินจาก allowFrom main
+    }
+  }
+}
+
+ผลลัพธ์:
+User in #orchestrator-ch: "hello"
+→ agent-orchestrator reply (allow + no mention required)
+→ dev/secretary ignore (subscribe คนละ channel)
+
+User in #fleet-ch: "@dev help"
+→ agent-dev reply (mention match)
+→ orchestrator/secretary ignore (no mention to them)</code></pre>
+
+<p>หลัก: <em>access.json คือ policy gate</em> — default = ignore, อนุญาตเฉพาะที่ต้องการ</p>
+
+<h2>1.5 Oracle Channel-to-Layer Mapping</h2>
+
+<table style="width: 100%; border-collapse: collapse; margin: 20px 0; background: var(--surface); border-radius: 8px; overflow: hidden; font-size: 0.92em;">
+    <tr style="background: var(--card);">
+        <th style="padding: 10px; text-align: left; color: var(--accent);">Channel</th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">Transport</th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">Identity</th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">Policy</th>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Discord (MCP plugin)</td>
+        <td style="padding: 10px; color: var(--muted);">REST + WS via bot token</td>
+        <td style="padding: 10px; color: var(--muted);">Discord channel ID</td>
+        <td style="padding: 10px; color: var(--muted);">access.json (per agent)</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">tmux send-keys</td>
+        <td style="padding: 10px; color: var(--muted);">tmux pane stdin</td>
+        <td style="padding: 10px; color: var(--muted);">tmux session name</td>
+        <td style="padding: 10px; color: var(--muted);">session permissions, idle detection</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Inter-agent queue (e.g. maw hey)</td>
+        <td style="padding: 10px; color: var(--muted);">tool that wraps tmux send-keys + persistence</td>
+        <td style="padding: 10px; color: var(--muted);">agent name (alias)</td>
+        <td style="padding: 10px; color: var(--muted);">contact registry, busy detection</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">file inbox (ψ/inbox/)</td>
+        <td style="padding: 10px; color: var(--muted);">directory + filesystem watcher</td>
+        <td style="padding: 10px; color: var(--muted);">filename pattern</td>
+        <td style="padding: 10px; color: var(--muted);">file ownership + naming convention</td>
+    </tr>
+    <tr>
+        <td style="padding: 10px;">arra-oracle MCP</td>
+        <td style="padding: 10px; color: var(--muted);">stdio MCP / HTTP API</td>
+        <td style="padding: 10px; color: var(--muted);">tool calls (arra_search, arra_learn)</td>
+        <td style="padding: 10px; color: var(--muted);">read everyone, write attributed</td>
+    </tr>
+</table>
+
+<h2>1.6 ทดสอบความเข้าใจ</h2>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY YOUR MENTAL MODEL</span>
+    <p style="margin-top: 0;">ก่อนเดินไปบทถัดไป ลองตอบใจตัวเอง — ปัญหา Oracle Council เหล่านี้อยู่ <em>ชั้นไหน</em>:</p>
+    <ol>
+        <li><strong>"agent ใหม่ตื่นแล้ว แต่ Discord ส่งข้อความถึงไม่ได้"</strong> → <em style="color: var(--muted);">Channel (bot token / MCP plugin not connected)</em></li>
+        <li><strong>"agent A และ agent B ตอบข้อความเดียวกันพร้อมกัน"</strong> → <em style="color: var(--muted);">Policy (subscribe ซ้ำ channel เดียวกัน, ไม่มี mention filter)</em></li>
+        <li><strong>"agent ตอบช้ามาก context น่าจะเต็ม"</strong> → <em style="color: var(--muted);">Agent (process state — ต้อง /clear)</em></li>
+        <li><strong>"maw hey ส่ง message ไป agent X แต่ agent X ไม่ตอบ"</strong> → <em style="color: var(--muted);">หลายชั้น: Channel (delivered?), Agent (alive?), Policy (busy detection?)</em></li>
+        <li><strong>"agent ทุกตัวเห็น message Bo แต่ทุกตัวตอบ — Bo รำคาญ"</strong> → <em style="color: var(--muted);">Policy (allowFrom กว้างเกิน + requireMention=false)</em></li>
+    </ol>
+    <p>ถ้าตอบได้ทั้ง 5 ข้อ — เดินบทต่อไปได้ ถ้ายังไม่ชัด — อ่านส่วน 1.2 อีกรอบ</p>
+</div>
+
+<h2>1.7 The 3 Questions ก่อน setup channel ใหม่</h2>
+
+<p>เวลาจะ integrate channel ใหม่ใน Oracle Council ถามตัวเอง:</p>
+
+<ol>
+    <li><strong>Channel</strong>: transport mechanism คืออะไร? sync/async? broadcast/point-to-point? Claude Code มี MCP plugin รองรับไหม?</li>
+    <li><strong>Agent</strong>: agent ไหนต้อง subscribe? identity แยกชัดเจน (1 agent = 1 token)? มี CLAUDE.md update ไหม?</li>
+    <li><strong>Policy</strong>: ใครส่งได้บ้าง? agent อื่น (bot) เป็น peer หรือไม่? ต้อง mention ก่อนตอบไหม? rate limit?</li>
+</ol>
+
+<div class="callout">
+    <strong>บทต่อไป:</strong> CH.02 ใช้ mental model นี้ <em>setup จริง</em> — Single Claude Code agent + Discord MCP plugin step-by-step พร้อม verify ทุก step
+</div>
+
+</div>
+
+<div class="nav" style="border-top: 1px solid #333; border-bottom: none;">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch02.html">CH.02 Single Agent Discord →</a>
+</div>
+
+</body>
+</html>

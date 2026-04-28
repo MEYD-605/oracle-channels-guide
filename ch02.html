@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CH.02 Single Agent Discord Setup</title>
+    <style>
+        :root { --bg: #1a1a2e; --surface: #16213e; --card: #0f3460; --accent: #e94560; --text: #eee; --muted: #aaa; --code-bg: #0d1117; --success: #3fb950; --warning: #d29922; --danger: #f85149; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.8; }
+        .nav { padding: 15px 20px; background: var(--surface); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .nav a { color: var(--accent); text-decoration: none; font-size: 0.9em; }
+        .container { max-width: 800px; margin: 0 auto; padding: 40px 20px; }
+        h1 { font-size: 2em; margin-bottom: 10px; color: var(--accent); }
+        h2 { font-size: 1.4em; margin: 35px 0 15px; color: var(--accent); padding-bottom: 8px; border-bottom: 1px solid #333; }
+        h3 { font-size: 1.1em; margin: 25px 0 10px; color: var(--warning); }
+        h4 { font-size: 1em; margin: 18px 0 8px; color: var(--success); }
+        p { margin: 12px 0; }
+        .subtitle { color: var(--muted); font-size: 1.1em; margin-bottom: 30px; }
+        code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-size: 0.9em; }
+        pre { background: var(--code-bg); padding: 15px 20px; border-radius: 8px; overflow-x: auto; margin: 15px 0; border-left: 3px solid var(--accent); }
+        pre code { padding: 0; background: none; }
+        .callout { background: var(--surface); border-left: 4px solid var(--accent); padding: 15px 20px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+        .callout-success { border-left-color: var(--success); }
+        .callout-warning { border-left-color: var(--warning); }
+        .callout-danger { border-left-color: var(--danger); }
+        ul, ol { margin: 12px 0; padding-left: 25px; }
+        li { margin: 6px 0; }
+        .verify-box { background: var(--card); border: 1px dashed var(--success); border-radius: 8px; padding: 15px 20px; margin: 25px 0; }
+        .verify-box .verify-tag { color: var(--success); font-weight: bold; font-size: 0.85em; letter-spacing: 1px; margin-bottom: 8px; display: inline-block; }
+        .step-banner { background: linear-gradient(90deg, var(--accent), #ff6b6b); color: white; padding: 8px 15px; border-radius: 6px; display: inline-block; font-weight: bold; margin: 30px 0 10px 0; font-size: 0.85em; letter-spacing: 1px; }
+    </style>
+</head>
+<body>
+
+<div class="nav">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch03.html">CH.03 →</a>
+</div>
+
+<div class="container">
+
+<h1>CH.02 Single Agent Discord Setup</h1>
+<p class="subtitle">Claude Code + Discord MCP plugin — first reply working ภายใน 15 นาที</p>
+
+<div class="callout">
+    <strong>เป้าหมายบทนี้:</strong> Bo ส่งข้อความใน Discord → Claude Code agent ของคุณ reply กลับ ทุกขั้นมี <em>verify step</em> เพราะถ้าข้ามแล้วเสีย — debug ลำบาก
+</div>
+
+<h2>2.1 ของที่ต้องเตรียม</h2>
+
+<ul>
+    <li>Claude Code ติดตั้งแล้ว (CLI <code>claude</code> รันได้)</li>
+    <li>Discord account (ของคุณเอง — เป็น admin server)</li>
+    <li>Discord server เปล่าๆ (สร้างใหม่หรือใช้ของเก่า)</li>
+    <li>Terminal + tmux (optional แต่แนะนำ)</li>
+</ul>
+
+<span class="step-banner">PHASE 1 — Discord Bot Token</span>
+
+<h2>2.2 สร้าง Discord application + bot</h2>
+
+<ol>
+    <li>เปิด <code>https://discord.com/developers/applications</code></li>
+    <li>กด <strong>New Application</strong> → ตั้งชื่อ (เช่น "MyOracle")</li>
+    <li>ในเมนูซ้าย → <strong>Bot</strong> → <strong>Reset Token</strong> → คัดลอก token เก็บไว้ (เห็นครั้งเดียว!)</li>
+    <li>เปิด <strong>Privileged Gateway Intents</strong>:
+        <ul>
+            <li>✅ <strong>MESSAGE CONTENT INTENT</strong> (สำคัญ — ไม่เปิดจะอ่าน message ไม่ได้)</li>
+            <li>✅ <strong>SERVER MEMBERS INTENT</strong> (optional, เผื่ออนาคต)</li>
+        </ul>
+    </li>
+</ol>
+
+<div class="callout callout-danger">
+    <strong>ห้ามทำ:</strong> commit token ลง git, paste ใน chat, screenshot ที่เห็น token Discord ระบบ revoke token เก่าตอนคุณ reset อยู่แล้ว — แต่ถ้าหลุดสาธารณะ revoke ทันทีและ regenerate
+</div>
+
+<h2>2.3 เพิ่ม bot เข้า server</h2>
+
+<ol>
+    <li>ใน developer portal → <strong>OAuth2 → URL Generator</strong></li>
+    <li>Scopes: ✅ <code>bot</code></li>
+    <li>Bot Permissions:
+        <ul>
+            <li>✅ <strong>View Channels</strong></li>
+            <li>✅ <strong>Send Messages</strong></li>
+            <li>✅ <strong>Read Message History</strong></li>
+            <li>✅ <strong>Add Reactions</strong></li>
+            <li>✅ <strong>Attach Files</strong></li>
+        </ul>
+    </li>
+    <li>Copy URL ที่แสดงด้านล่าง → เปิดใน browser → เลือก server ที่ต้องการ → Authorize</li>
+</ol>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — Phase 1</span>
+    <ul style="margin: 10px 0;">
+        <li>☐ มี bot token เก็บไว้ใน safe place (password manager หรือ env file ที่ <em>ไม่</em>อยู่ใน git)</li>
+        <li>☐ Bot online ใน Discord server (icon ขึ้นในรายชื่อสมาชิก แม้ status เป็น offline ก็พอ)</li>
+        <li>☐ Bot มีสิทธิ์ใน channel ที่จะใช้ (ลองดู permissions ใน channel settings)</li>
+    </ul>
+    <p>ถ้าตัวใดเสีย — กลับไปแก้ก่อน อย่าเดินต่อ</p>
+</div>
+
+<span class="step-banner">PHASE 2 — Claude Code MCP Plugin</span>
+
+<h2>2.4 Install Discord MCP plugin</h2>
+
+<p>Claude Code สนับสนุน MCP (Model Context Protocol) plugins — Discord plugin เป็น plugin built-in:</p>
+
+<pre><code># ติดตั้ง plugin (ใน claude session)
+/plugin install discord
+# หรือ via cli
+claude plugin install discord</code></pre>
+
+<p>หลัง install — plugin จะ register MCP tools เช่น:</p>
+<ul>
+    <li><code>mcp__plugin_discord_discord__reply</code> — ตอบข้อความ</li>
+    <li><code>mcp__plugin_discord_discord__react</code> — ใส่ emoji reaction</li>
+    <li><code>mcp__plugin_discord_discord__fetch_messages</code> — อ่าน history</li>
+    <li><code>mcp__plugin_discord_discord__edit_message</code> — แก้ข้อความเดิม</li>
+</ul>
+
+<h2>2.5 Configure bot token</h2>
+
+<p>plugin ต้องรู้ bot token — เก็บใน config file ที่ Claude Code อ่าน:</p>
+
+<pre><code># Default location (Linux/Mac)
+~/.claude/plugins/discord/config.json
+
+# โครงสร้าง:
+{
+  "botToken": "Bot.YOUR_TOKEN_HERE",
+  "stateDir": "~/.claude/channels/discord-myoracle"
+}</code></pre>
+
+<div class="callout callout-warning">
+    <strong>1 agent = 1 token = 1 stateDir:</strong> ถ้าคุณจะมี multiple agents — แต่ละ agent ต้องมี config แยก (ดูบท CH.04) ตอนนี้บทนี้ทำ single agent ก่อน
+</div>
+
+<h2>2.6 ตั้ง access policy (allowlist)</h2>
+
+<p>Default ของ plugin = "ปิดทุกอย่าง" — ต้องเปิด explicitly:</p>
+
+<pre><code># ~/.claude/channels/discord-myoracle/access.json
+{
+  "dmPolicy": "allowlist",
+  "allowFrom": ["YOUR_DISCORD_USER_ID"],
+  "allowBots": [],
+  "groups": {
+    "YOUR_CHANNEL_ID": {
+      "requireMention": false,
+      "allowFrom": ["YOUR_DISCORD_USER_ID"]
+    }
+  }
+}</code></pre>
+
+<h3>หา Discord user ID + channel ID ยังไง</h3>
+
+<ol>
+    <li>เปิด Discord → Settings → Advanced → ✅ <strong>Developer Mode</strong></li>
+    <li>คลิกขวาที่ตัวเอง (หรือ user ใดๆ) → <strong>Copy User ID</strong></li>
+    <li>คลิกขวาที่ channel → <strong>Copy Channel ID</strong></li>
+</ol>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — Phase 2</span>
+    <ul style="margin: 10px 0;">
+        <li>☐ Plugin ติดตั้งแล้ว — <code>/plugin list</code> ใน Claude Code เห็น "discord"</li>
+        <li>☐ Bot token ไม่อยู่ใน git — <code>grep -r "Bot." . --exclude-dir=.git</code> แล้วไม่เจอ secret</li>
+        <li>☐ access.json file syntax ถูก — <code>jq . ~/.claude/channels/discord-myoracle/access.json</code> parse ผ่าน</li>
+        <li>☐ User ID + Channel ID ใส่ถูก (เป็น 18-19 digit numeric, ไม่ใช่ #channel-name)</li>
+    </ul>
+</div>
+
+<span class="step-banner">PHASE 3 — First Reply</span>
+
+<h2>2.7 Test conversation</h2>
+
+<p>เปิด Claude Code session:</p>
+
+<pre><code>claude</code></pre>
+
+<p>ใน Discord → channel ที่ allow ไว้ → พิมพ์:</p>
+
+<pre><code>hello @MyOracle</code></pre>
+
+<p>Plugin จะ deliver message เข้า Claude session ในรูป:</p>
+
+<pre><code>&lt;channel source="plugin:discord:discord" chat_id="..." message_id="..."
+         user="your_username" user_id="..." ts="..."&gt;
+hello @MyOracle
+&lt;/channel&gt;</code></pre>
+
+<p>Claude เห็นแล้วและสามารถ reply กลับได้:</p>
+
+<pre><code>// ใน Claude Code session
+mcp__plugin_discord_discord__reply({
+  chat_id: "&lt;channel ID จาก inbound&gt;",
+  text: "Hello back!"
+})</code></pre>
+
+<h2>2.8 Test plan ปกติ</h2>
+
+<ol>
+    <li>Bo พิมพ์ <code>"test"</code> ใน channel</li>
+    <li>Claude ตอบกลับ <code>"received: test"</code></li>
+    <li>Bo เห็น reply ภายใน 5 วินาที</li>
+</ol>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — Phase 3 (end-to-end)</span>
+    <ul style="margin: 10px 0;">
+        <li>☐ Inbound: Discord message → Claude session เห็น <code>&lt;channel source=...&gt;</code> tag</li>
+        <li>☐ Outbound: <code>reply</code> tool returns <code>sent (id: ...)</code></li>
+        <li>☐ User เห็น reply ใน Discord ภายใน 5 วินาที</li>
+        <li>☐ Test edge: ส่ง message โดย user ที่ <em>ไม่อยู่</em>ใน allowlist → bot ignore (silent)</li>
+        <li>☐ Test mention: ถ้า requireMention=true — ส่งโดยไม่ mention → ignore</li>
+    </ul>
+</div>
+
+<h2>2.9 Common Errors + Fixes</h2>
+
+<h3>Error: "Plugin not loaded"</h3>
+<pre><code># Symptom: tool call returns "tool not found"
+# Fix:
+1. /plugin list → ดู discord มีไหม
+2. ถ้าไม่มี: /plugin install discord
+3. Restart claude session: exit และเปิดใหม่</code></pre>
+
+<h3>Error: Bot online แต่ไม่เห็น message</h3>
+<pre><code># Symptom: Bo พิมพ์ใน channel แต่ Claude session ไม่เห็น tag
+# Causes:
+1. MESSAGE CONTENT INTENT ไม่ได้เปิด (Discord developer portal)
+2. Bot ไม่มีสิทธิ์ใน channel นั้น (channel permissions)
+3. access.json policy block — user_id ไม่อยู่ใน allowFrom
+
+# Debug:
+- ลอง DM bot โดยตรง — ถ้า dmPolicy="allowlist" + allowFrom ใส่ user ID = ใช้งาน
+- ดู ~/.claude/plugins/discord/logs/*.log มี error ไหม</code></pre>
+
+<h3>Error: reply ส่งไม่ได้</h3>
+<pre><code># Symptom: reply tool returns error
+# Common causes:
+- chat_id ผิด — ใส่ user ID แทน channel ID
+- Bot ไม่มี Send Messages permission
+- Token expired/revoked — regenerate</code></pre>
+
+<h3>Error: Bot reply ของตัวเอง (loop)</h3>
+<pre><code># Symptom: Bot reply → Bot เห็น reply ของตัวเอง → reply อีก → loop
+# Cause: allowBots ใส่ bot ID ของตัวเอง (รับ message ตัวเอง)
+# Fix: เอา bot ID ของตัวเองออกจาก allowBots ทันที</code></pre>
+
+<h2>2.10 Security ขั้นต่ำ</h2>
+
+<div class="callout callout-danger">
+    <strong>ก่อน production:</strong>
+    <ul style="margin: 10px 0;">
+        <li>☐ Bot token <em>ไม่อยู่</em>ใน git (เช็ค <code>.gitignore</code> + <code>git log -p | grep Bot</code>)</li>
+        <li>☐ <code>dmPolicy</code> = "allowlist" (ไม่ใช่ "open")</li>
+        <li>☐ <code>allowFrom</code> เฉพาะ user ID จริง (ไม่ใช่ "*" หรือ wildcard)</li>
+        <li>☐ <code>allowBots</code> เฉพาะ bot ที่จำเป็น (default = empty)</li>
+        <li>☐ Bot permission ใน Discord จำกัดเท่าที่ต้องการ (ไม่ติ๊ก Administrator)</li>
+    </ul>
+</div>
+
+<h2>2.11 Checklist สรุป</h2>
+
+<ol>
+    <li>☐ Discord application + bot สร้างแล้ว (Privileged Intents เปิด)</li>
+    <li>☐ Bot เพิ่มเข้า server แล้ว (OAuth2 + permissions ครบ)</li>
+    <li>☐ Claude Code MCP discord plugin ติดตั้งแล้ว</li>
+    <li>☐ <code>config.json</code> มี botToken (ไม่อยู่ใน git)</li>
+    <li>☐ <code>access.json</code> ตั้งค่า allowFrom + groups</li>
+    <li>☐ Test inbound: Discord message → Claude session เห็น</li>
+    <li>☐ Test outbound: reply tool ส่งสำเร็จ</li>
+    <li>☐ Test policy: user นอก allowlist → ignore</li>
+    <li>☐ Token, secrets safety checks ผ่าน</li>
+</ol>
+
+<div class="callout">
+    <strong>บทต่อไป:</strong> CH.03 จะลึกเรื่อง <em>process lifecycle</em> — agent ของคุณรันอยู่ตอนนี้ใน claude session ปัจจุบัน แต่ถ้าปิด terminal? ถ้าระบบ reboot? agent ตื่นเองได้ไหม
+</div>
+
+</div>
+
+<div class="nav" style="border-top: 1px solid #333; border-bottom: none;">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch03.html">CH.03 tmux & Process Lifecycle →</a>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CH.04 Multi-Agent Fleet Routing</title>
+    <style>
+        :root { --bg: #1a1a2e; --surface: #16213e; --card: #0f3460; --accent: #e94560; --text: #eee; --muted: #aaa; --code-bg: #0d1117; --success: #3fb950; --warning: #d29922; --danger: #f85149; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.8; }
+        .nav { padding: 15px 20px; background: var(--surface); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .nav a { color: var(--accent); text-decoration: none; font-size: 0.9em; }
+        .container { max-width: 800px; margin: 0 auto; padding: 40px 20px; }
+        h1 { font-size: 2em; margin-bottom: 10px; color: var(--accent); }
+        h2 { font-size: 1.4em; margin: 35px 0 15px; color: var(--accent); padding-bottom: 8px; border-bottom: 1px solid #333; }
+        h3 { font-size: 1.1em; margin: 25px 0 10px; color: var(--warning); }
+        h4 { font-size: 1em; margin: 18px 0 8px; color: var(--success); }
+        p { margin: 12px 0; }
+        .subtitle { color: var(--muted); font-size: 1.1em; margin-bottom: 30px; }
+        code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-size: 0.9em; }
+        pre { background: var(--code-bg); padding: 15px 20px; border-radius: 8px; overflow-x: auto; margin: 15px 0; border-left: 3px solid var(--accent); }
+        pre code { padding: 0; background: none; }
+        .callout { background: var(--surface); border-left: 4px solid var(--accent); padding: 15px 20px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+        .callout-success { border-left-color: var(--success); }
+        .callout-warning { border-left-color: var(--warning); }
+        .callout-danger { border-left-color: var(--danger); }
+        ul, ol { margin: 12px 0; padding-left: 25px; }
+        li { margin: 6px 0; }
+        .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 20px 0; }
+        .compare > div { background: var(--surface); padding: 15px; border-radius: 8px; }
+        .bad { border-top: 3px solid var(--danger); }
+        .good { border-top: 3px solid var(--success); }
+        .verify-box { background: var(--card); border: 1px dashed var(--success); border-radius: 8px; padding: 15px 20px; margin: 25px 0; }
+        .verify-box .verify-tag { color: var(--success); font-weight: bold; font-size: 0.85em; letter-spacing: 1px; margin-bottom: 8px; display: inline-block; }
+        .agent-diagram { background: var(--code-bg); padding: 18px; border-radius: 8px; font-size: 0.85em; line-height: 1.4; }
+        @media (max-width: 600px) { .compare { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="nav">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch05.html">CH.05 →</a>
+</div>
+
+<div class="container">
+
+<h1>CH.04 Multi-Agent Fleet Routing</h1>
+<p class="subtitle">หลาย Claude Code agent บนเครื่องเดียว — คุยกันโดยไม่ duplicate ไม่หลุด</p>
+
+<div class="callout">
+    <strong>เคสจริง:</strong> Bo เริ่มมี Claude Code 2-3 ตัว — orchestrator (รับคำสั่ง), developer (เขียน code), secretary (สรุปคุย Bo) ปัญหา: ทุกครั้งที่ Bo พิมพ์ใน Discord — ทุก agent reply พร้อมกัน + แต่ละตัวเห็น reply ของอีกคน → loop และ ไม่มีใครรู้ว่า "งานนี้เป็นของใคร" บทนี้สอนกฎ routing ที่แก้ทั้ง 2 ปัญหา
+</div>
+
+<h2>4.1 Fleet topology — แบบเล็กก่อน</h2>
+
+<p>เริ่มจาก fleet 3 agents มี role ต่างกัน:</p>
+
+<pre class="agent-diagram"><code>┌─────────────────────────────────────────────────────────────┐
+│  Discord Server                                              │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │ #orch-direct │  │ #dev-direct  │  │ #fleet-meeting   │  │
+│  └──────┬───────┘  └──────┬───────┘  └────────┬─────────┘  │
+└─────────┼──────────────────┼─────────────────┼─────────────┘
+          ↓                  ↓                  ↓
+   ┌─────────────┐    ┌─────────────┐    ┌─────────────┐
+   │ orchestrator│    │  developer  │    │  secretary  │
+   │  bot token  │    │  bot token  │    │  bot token  │
+   │  access.json│    │  access.json│    │  access.json│
+   └──────┬──────┘    └──────┬──────┘    └──────┬──────┘
+          ↓                  ↓                  ↓
+    tmux:orch         tmux:dev           tmux:secretary
+    claude opus       claude opus        claude sonnet</code></pre>
+
+<h2>4.2 Rule 1 — 1 agent = 1 token = 1 tmux = 1 access.json</h2>
+
+<p>นี่คือกฎเหล็กของ fleet routing — แชร์อะไรไม่ได้:</p>
+
+<div class="compare">
+    <div class="bad">
+        <strong>❌ Shared token</strong>
+        <pre style="font-size: 0.85em; margin-top: 8px;"><code># ทุก agent ใช้ token เดียว
+DISCORD_BOT_TOKEN=Bot.shared_xyz</code></pre>
+        <p style="font-size: 0.85em; color: var(--muted);">ผล: identity ปนกัน — Bo ไม่รู้ใครเป็นใคร, agent A เห็น message ของ agent B เป็น "ตัวเอง"</p>
+    </div>
+    <div class="good">
+        <strong>✅ Separate tokens</strong>
+        <pre style="font-size: 0.85em; margin-top: 8px;"><code># แยก token + config dir ต่อ agent
+~/.claude/channels/
+  ├── discord-orchestrator/
+  ├── discord-developer/
+  └── discord-secretary/</code></pre>
+        <p style="font-size: 0.85em; color: var(--muted);">ผล: Bo เห็นชื่อ bot ต่างกันใน Discord, ทำ allowBots filter แยกได้</p>
+    </div>
+</div>
+
+<h2>4.3 Rule 2 — แต่ละ agent มี "primary channel" + อาจ subscribe channels อื่น</h2>
+
+<p>กำหนด channel ที่ agent <em>รับผิดชอบหลัก</em> และ channels อื่นที่ <em>แค่ฟัง</em>:</p>
+
+<pre><code># orchestrator/access.json
+{
+  "dmPolicy": "allowlist",
+  "allowFrom": ["BO_USER_ID"],
+  "allowBots": ["DEV_BOT_ID", "SEC_BOT_ID"],     # peer agents
+  "groups": {
+    "ORCH_CHANNEL_ID": {                          # primary
+      "requireMention": false,
+      "allowFrom": ["BO_USER_ID"]
+    },
+    "FLEET_CHANNEL_ID": {                         # multi-agent meeting
+      "requireMention": true,                     # ต้อง mention ก่อนตอบ
+      "allowFrom": []
+    }
+  }
+}</code></pre>
+
+<p>กฎสำคัญ:</p>
+<ul>
+    <li><strong>Primary channel</strong>: <code>requireMention: false</code> — agent ตอบทุก message ที่ Bo ส่ง</li>
+    <li><strong>Multi-agent channel</strong>: <code>requireMention: true</code> — ตอบเฉพาะถูก @-mention</li>
+    <li><strong>Other agents' primary</strong>: ไม่ subscribe เลย</li>
+</ul>
+
+<div class="callout callout-success">
+    <strong>หลัก:</strong> ใน multi-agent channel — กฎ "<em>require mention</em>" ป้องกัน duplicate reply ทันที (เฉพาะคนที่ถูกเรียกตอบ)
+</div>
+
+<h2>4.4 Rule 3 — allowBots ต้อง explicit (กัน loop)</h2>
+
+<p>เมื่อ agent A reply ใน channel — agent B เห็น message ของ A ผ่าน plugin ในรูป bot message:</p>
+
+<pre><code># Default: allowBots = []
+# = agent ignore message จาก bot ทั้งหมด (รวม peer agents)
+# = peer agents คุยกันไม่ได้</code></pre>
+
+<p>ถ้าต้องการให้ peer agents สื่อสารกันได้ผ่าน Discord — explicit allow:</p>
+
+<pre><code># orchestrator/access.json
+"allowBots": ["DEV_BOT_ID", "SEC_BOT_ID"]
+# = orchestrator รับ message ที่ developer หรือ secretary โพสต์</code></pre>
+
+<div class="callout callout-warning">
+    <strong>ระวัง:</strong> ทำให้ <em>asymmetric</em> เช่น orchestrator allow developer, developer allow orchestrator — แต่ <em>secretary ไม่ allow developer</em> ถ้า secretary ไม่จำเป็นต้องคุยกับ developer ตรงๆ
+</div>
+
+<h2>4.5 Rule 4 — peer-to-peer ผ่าน inter-agent queue (ไม่ผ่าน Discord)</h2>
+
+<p>Discord ทำงานเหมือน <em>broadcast</em> — ทุก message เห็นทั้งหมด แต่บางครั้งคุณอยากส่ง message ส่วนตัวระหว่าง agents:</p>
+
+<ul>
+    <li>Orchestrator → Developer: "ทำ task X เสร็จยัง?"</li>
+    <li>Developer → Orchestrator: "เสร็จแล้ว, PR #42"</li>
+</ul>
+
+<p>การทำผ่าน Discord จะ:</p>
+<ul>
+    <li>Bo เห็น noise ที่ไม่เกี่ยวกับเขา</li>
+    <li>เปลือง read-quota (ถ้าใช้ paid model — ทุก agent ที่ subscribe channel นั้นอ่าน = pay)</li>
+</ul>
+
+<p>Solution: <strong>inter-agent queue</strong> — เครื่องมือที่ส่ง text เข้า tmux pane ของ agent อื่นโดยตรง:</p>
+
+<pre><code># Pattern (using a tool like maw hey):
+maw hey developer "ทำ task X เสร็จยัง?"
+
+# มันแปลเป็น:
+tmux send-keys -t developer "ทำ task X เสร็จยัง?" Enter
+
+# Developer (ใน tmux session "developer") เห็น message
+# เป็นเหมือน user input — Claude ตอบกลับ
+# Reply ส่งกลับผ่าน maw hey → orchestrator's tmux pane</code></pre>
+
+<h3>ทำไมต้องผ่าน inter-agent queue ไม่ใช่ Discord</h3>
+
+<table style="width: 100%; border-collapse: collapse; margin: 20px 0; background: var(--surface); border-radius: 8px; overflow: hidden;">
+    <tr style="background: var(--card);">
+        <th style="padding: 10px; text-align: left; color: var(--accent);"></th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">Discord</th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">Inter-agent queue</th>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Visibility</td>
+        <td style="padding: 10px; color: var(--muted);">ทุกคนใน channel</td>
+        <td style="padding: 10px; color: var(--muted);">เฉพาะ target agent</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Cost (per agent reading)</td>
+        <td style="padding: 10px; color: var(--muted);">N agents pay</td>
+        <td style="padding: 10px; color: var(--muted);">1 agent (target)</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Latency</td>
+        <td style="padding: 10px; color: var(--muted);">~1-2s (Discord API)</td>
+        <td style="padding: 10px; color: var(--muted);">&lt; 100ms (local tmux)</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Persistence</td>
+        <td style="padding: 10px; color: var(--muted);">Discord history</td>
+        <td style="padding: 10px; color: var(--muted);">Tmux pane buffer (volatile)</td>
+    </tr>
+    <tr>
+        <td style="padding: 10px;">Bo visibility</td>
+        <td style="padding: 10px; color: var(--muted);">เห็นเสมอ</td>
+        <td style="padding: 10px; color: var(--muted);">ไม่เห็น (ดี — กัน noise)</td>
+    </tr>
+</table>
+
+<h2>4.6 Routing Decision Matrix</h2>
+
+<p>เมื่อ agent A อยากส่ง message — เลือก channel ตามจุดประสงค์:</p>
+
+<table style="width: 100%; border-collapse: collapse; margin: 20px 0; background: var(--surface); border-radius: 8px; overflow: hidden; font-size: 0.92em;">
+    <tr style="background: var(--card);">
+        <th style="padding: 10px; text-align: left; color: var(--accent);">จุดประสงค์</th>
+        <th style="padding: 10px; text-align: left; color: var(--accent);">Channel</th>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">รายงาน Bo (สำคัญ, ต้องเห็น)</td>
+        <td style="padding: 10px; color: var(--muted);">Discord — primary channel ของ agent</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">รายงาน Bo + ให้ fleet เห็น</td>
+        <td style="padding: 10px; color: var(--muted);">Discord — multi-agent channel</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">ขอข้อมูลจาก peer agent (sync)</td>
+        <td style="padding: 10px; color: var(--muted);">Inter-agent queue (e.g. maw hey)</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Async handoff/handover</td>
+        <td style="padding: 10px; color: var(--muted);">file inbox (ψ/inbox/)</td>
+    </tr>
+    <tr style="border-bottom: 1px solid #333;">
+        <td style="padding: 10px;">Knowledge sharing (long-term)</td>
+        <td style="padding: 10px; color: var(--muted);">arra-oracle MCP (arra_learn)</td>
+    </tr>
+    <tr>
+        <td style="padding: 10px;">Routine notifications/heartbeats</td>
+        <td style="padding: 10px; color: var(--muted);">designated low-cost agent → primary</td>
+    </tr>
+</table>
+
+<h2>4.7 Fleet Pattern — Orchestrator/Worker</h2>
+
+<p>Pattern ปกติของ Oracle Council:</p>
+
+<pre class="agent-diagram"><code>             Bo
+              ↓ (Discord)
+    ┌─── Orchestrator ───┐    ← รับ Bo, ตัดสินใจ dispatch
+    ↓        ↓        ↓
+  Dev    Secretary  ...      ← worker agents (หลาย role)
+    ↓
+  PR #X
+              ↑ (Discord report when done)
+              Bo</code></pre>
+
+<p>กฎ:</p>
+<ol>
+    <li>Bo คุย Orchestrator เป็นหลัก (primary channel)</li>
+    <li>Orchestrator dispatch worker ผ่าน inter-agent queue (ไม่ใช่ Discord)</li>
+    <li>Worker รายงานเสร็จ — กลับไป Orchestrator (queue) — แล้ว Orchestrator สรุปให้ Bo (Discord)</li>
+    <li>Multi-agent channel ใช้สำหรับ fleet-wide event เท่านั้น (reboot, deploy, incident)</li>
+</ol>
+
+<h2>4.8 Setup ตัวอย่าง — 3 agents</h2>
+
+<h3>Step 1: 3 separate Discord bots</h3>
+<p>Repeat CH.02 — 3 ครั้ง (orchestrator, developer, secretary) — ได้ 3 tokens</p>
+
+<h3>Step 2: 3 channel configs</h3>
+<pre><code>~/.claude/channels/discord-orchestrator/access.json
+~/.claude/channels/discord-developer/access.json
+~/.claude/channels/discord-secretary/access.json
+
+# แต่ละไฟล์ — primary channel ID + multi-agent channel ID
+# allowBots = peers</code></pre>
+
+<h3>Step 3: 3 tmux sessions</h3>
+<pre><code>tmux new-session -d -s orchestrator "claude --model opus"
+tmux new-session -d -s developer    "claude --model opus"
+tmux new-session -d -s secretary    "claude --model sonnet"
+
+tmux ls
+# orchestrator: 1 windows
+# developer:    1 windows
+# secretary:    1 windows</code></pre>
+
+<h3>Step 4: Inter-agent queue (e.g. maw hey or equivalent)</h3>
+<pre><code># Tool ส่งข้อความระหว่าง tmux sessions:
+# orchestrator → developer
+maw hey developer "Implement feature X"
+
+# developer reply ผ่าน tool เดียวกัน:
+maw hey orchestrator "Done — PR #42"</code></pre>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — Fleet routing works</span>
+    <ol>
+        <li>☐ Bo พิมพ์ใน <code>#orchestrator-direct</code> → orchestrator reply เท่านั้น (ไม่มี dev/sec ตอบ)</li>
+        <li>☐ Bo พิมพ์ใน <code>#fleet-meeting</code> โดยไม่ mention → ไม่มีใครตอบ</li>
+        <li>☐ Bo พิมพ์ <code>"@developer help"</code> ใน fleet → เฉพาะ developer ตอบ</li>
+        <li>☐ Orchestrator <code>maw hey developer "test"</code> → developer's tmux เห็น message</li>
+        <li>☐ Developer reply กลับ <code>maw hey orchestrator "ok"</code> → orchestrator เห็น (ไม่มี Bo เห็น)</li>
+        <li>☐ Discord history ใน fleet channel — เห็นแค่ event สำคัญ ไม่ใช่ peer chat</li>
+    </ol>
+</div>
+
+<h2>4.9 Common Routing Bugs</h2>
+
+<h3>Bug: ทุก agent ตอบ Bo พร้อมกัน</h3>
+<pre><code># Cause: ใน multi-agent channel, requireMention=false ทุก agent
+# Fix: requireMention=true ใน multi-agent channel
+# Gerneric flow: Bo mention agent ที่ต้องการ ตัวอื่น ignore</code></pre>
+
+<h3>Bug: agent A ตอบ message ของ agent B ทำให้ loop</h3>
+<pre><code># Cause: allowBots ใส่ ID ของ peer ทุกตัว — agent อ่าน reply ของกันและกัน
+# Fix: allowBots ใส่เฉพาะ peer ที่ <em>ต้องการ</em>คุยด้วยจริงๆ
+#       (เช่น dev allow orchestrator only — ไม่ allow secretary)</code></pre>
+
+<h3>Bug: peer agent ไม่ได้รับ maw hey</h3>
+<pre><code># Cause: tmux pane busy (agent กำลังประมวลผล) — tool ปฏิเสธ delivery
+# Fix:
+1. รอให้ idle (ดู context indicator)
+2. ใช้ persistent fallback (file inbox) ถ้า urgent: write ψ/inbox/
+3. อย่า --force interrupt (ทำให้ output ของ agent นั้นเสีย)</code></pre>
+
+<h3>Bug: routine notifications บน expensive model</h3>
+<pre><code># Cause: orchestrator (Opus) ทำ notification ที่ secretary (Sonnet) ทำได้
+# Fix: route notification → cheaper agent
+#       — keep Opus สำหรับ strategic decisions เท่านั้น</code></pre>
+
+<h2>4.10 Cost Awareness — รู้ว่าใครจ่าย</h2>
+
+<div class="callout callout-warning">
+    <strong>ทุก message ที่ landing ใน channel = input tokens สำหรับทุก agent ที่ subscribe channel นั้น</strong>
+    <p>ตัวอย่าง: 3 agents subscribe <code>#fleet-meeting</code> — Bo โพสต์ 1 message → 3 agents อ่าน = 3× input tokens (per their pricing)</p>
+    <p>ถ้า agent หนึ่งใช้ Opus (แพงสุด) — message ใน channel นั้น = paid input ทุกข้อความ</p>
+</div>
+
+<p>Implication:</p>
+<ul>
+    <li>Routine pings/heartbeats ห้ามไป channel ที่ Opus subscribe (cost concern)</li>
+    <li>Multi-agent channel ใช้สำหรับ event ที่ <em>ทุก agent ต้องรู้</em> เท่านั้น</li>
+    <li>Routine peer chat → inter-agent queue (1 ผู้รับ = 1 ค่า)</li>
+</ul>
+
+<h2>4.11 Checklist สรุป</h2>
+
+<ol>
+    <li>☐ ทุก agent มี <em>token + tmux + access.json</em> แยก</li>
+    <li>☐ Primary channels: <code>requireMention=false</code></li>
+    <li>☐ Multi-agent channel: <code>requireMention=true</code></li>
+    <li>☐ <code>allowBots</code> เฉพาะ peers ที่ต้องคุยด้วยจริง</li>
+    <li>☐ Inter-agent queue (e.g. maw hey) ตั้งค่าแล้ว — ส่ง peer-to-peer ไม่ผ่าน Discord</li>
+    <li>☐ Routine notification → designated low-cost agent</li>
+    <li>☐ Verify: Bo direct → 1 agent ตอบ; multi-agent ไม่ mention → 0 agent ตอบ; mention → เฉพาะ agent นั้น</li>
+    <li>☐ Cost awareness: รู้ว่า channel ไหน Opus subscribe</li>
+</ol>
+
+<div class="callout">
+    <strong>บทต่อไป:</strong> CH.05 จะลึกเรื่อง <em>failure modes</em> — token leak, prompt injection, duplicate replies — apply 5-step pattern ครบ
+</div>
+
+</div>
+
+<div class="nav" style="border-top: 1px solid #333; border-bottom: none;">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch05.html">CH.05 Failure Modes →</a>
+</div>
+
+</body>
+</html>

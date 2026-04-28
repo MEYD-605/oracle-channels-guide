@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CH.03 tmux & Process Lifecycle</title>
+    <style>
+        :root { --bg: #1a1a2e; --surface: #16213e; --card: #0f3460; --accent: #e94560; --text: #eee; --muted: #aaa; --code-bg: #0d1117; --success: #3fb950; --warning: #d29922; --danger: #f85149; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.8; }
+        .nav { padding: 15px 20px; background: var(--surface); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .nav a { color: var(--accent); text-decoration: none; font-size: 0.9em; }
+        .container { max-width: 800px; margin: 0 auto; padding: 40px 20px; }
+        h1 { font-size: 2em; margin-bottom: 10px; color: var(--accent); }
+        h2 { font-size: 1.4em; margin: 35px 0 15px; color: var(--accent); padding-bottom: 8px; border-bottom: 1px solid #333; }
+        h3 { font-size: 1.1em; margin: 25px 0 10px; color: var(--warning); }
+        h4 { font-size: 1em; margin: 18px 0 8px; color: var(--success); }
+        p { margin: 12px 0; }
+        .subtitle { color: var(--muted); font-size: 1.1em; margin-bottom: 30px; }
+        code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-size: 0.9em; }
+        pre { background: var(--code-bg); padding: 15px 20px; border-radius: 8px; overflow-x: auto; margin: 15px 0; border-left: 3px solid var(--accent); }
+        pre code { padding: 0; background: none; }
+        .callout { background: var(--surface); border-left: 4px solid var(--accent); padding: 15px 20px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+        .callout-success { border-left-color: var(--success); }
+        .callout-warning { border-left-color: var(--warning); }
+        .callout-danger { border-left-color: var(--danger); }
+        ul, ol { margin: 12px 0; padding-left: 25px; }
+        li { margin: 6px 0; }
+        .verify-box { background: var(--card); border: 1px dashed var(--success); border-radius: 8px; padding: 15px 20px; margin: 25px 0; }
+        .verify-box .verify-tag { color: var(--success); font-weight: bold; font-size: 0.85em; letter-spacing: 1px; margin-bottom: 8px; display: inline-block; }
+        .state-card { background: var(--surface); border-radius: 8px; padding: 16px 20px; margin: 12px 0; border-left: 4px solid var(--accent); }
+        .state-card.alive { border-left-color: var(--success); }
+        .state-card.idle { border-left-color: var(--warning); }
+        .state-card.full { border-left-color: var(--warning); }
+        .state-card.dead { border-left-color: var(--danger); }
+        .state-card h4 { margin-top: 0; color: var(--text); }
+    </style>
+</head>
+<body>
+
+<div class="nav">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch04.html">CH.04 →</a>
+</div>
+
+<div class="container">
+
+<h1>CH.03 tmux & Process Lifecycle</h1>
+<p class="subtitle">Claude Code agent state machine — รู้ว่า agent อยู่สถานะไหน ตลอดเวลา</p>
+
+<div class="callout">
+    <strong>เคสจริง:</strong> Bo ส่ง Discord ไป agent — เงียบ 30 นาที พยายาม restart Discord plugin ก็ไม่ช่วย จริงๆ ปัญหาอยู่ที่ <em>claude process หาย</em> หลัง terminal ปิดไม่กี่ชั่วโมงก่อน — ไม่มี tmux ห่อ บทนี้สอนทำให้ agent ไม่หาย + verify lifecycle ทุกขั้น
+</div>
+
+<h2>3.1 ทำไมต้อง tmux</h2>
+
+<p>Claude Code เป็น CLI process — terminal ปิด = process หาย ปัญหา:</p>
+
+<ul>
+    <li>Terminal เผลอปิด → agent offline ไม่รู้ตัว</li>
+    <li>SSH disconnect → agent ตาย</li>
+    <li>Reboot → agent หาย ไม่ตื่นเอง</li>
+    <li>หลาย agent → terminal เปิดเต็มจอ</li>
+</ul>
+
+<p>tmux แก้ทั้ง 4 ข้อ:</p>
+
+<ul>
+    <li>Detach terminal — process ยังรัน</li>
+    <li>SSH ขาด — session ยังอยู่</li>
+    <li>Reboot — รวมกับ systemd auto-spawn</li>
+    <li>หลาย agent = หลาย session — switch ผ่าน command</li>
+</ul>
+
+<div class="callout callout-success">
+    <strong>หลัก Oracle Council:</strong> 1 agent = 1 tmux session — ตั้งชื่อ session ตาม agent role (เช่น <code>orchestrator</code>, <code>secretary</code>) ทำให้รู้ทันทีว่ากำลังคุยกับใคร
+</div>
+
+<h2>3.2 Spawn agent ใน tmux</h2>
+
+<p>Pattern พื้นฐาน — สร้าง session ใหม่และ start claude:</p>
+
+<pre><code># สร้าง session แล้ว run claude ทันที
+tmux new-session -d -s myoracle "claude --model opus"
+
+# parameters:
+# -d  = detached (ไม่ attach ทันที)
+# -s  = session name
+# command = สิ่งที่จะรันใน pane
+
+# ตรวจว่า session เกิด
+tmux list-sessions
+# myoracle: 1 windows (created Mon Apr 28 14:00:00 2026) [80x24]</code></pre>
+
+<h3>Attach เพื่อโต้ตอบ</h3>
+
+<pre><code>tmux attach -t myoracle
+
+# เมื่ออยู่ใน session:
+# - พิมพ์โต้ตอบ Claude ปกติ
+# - กด Ctrl-B แล้ว d  = detach (process ยังรัน)
+# - exit / Ctrl-D     = ปิด pane (claude ตาย)</code></pre>
+
+<div class="callout callout-warning">
+    <strong>ระวัง:</strong> ถ้าพิมพ์ <code>exit</code> ใน claude session = claude ตาย + tmux pane หาย → tmux session ก็หาย ใช้ <code>Ctrl-B d</code> เพื่อ detach แทน
+</div>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — spawn สำเร็จ</span>
+    <ul>
+        <li>☐ <code>tmux list-sessions</code> เห็น session ที่ตั้ง</li>
+        <li>☐ <code>tmux attach -t myoracle</code> เข้าได้ + เห็น Claude prompt</li>
+        <li>☐ Detach (<code>Ctrl-B d</code>) → กลับไปดู <code>tmux ls</code> session ยังอยู่</li>
+        <li>☐ Re-attach อีกรอบ → Claude prompt ยังอยู่ + context เดิม</li>
+    </ul>
+</div>
+
+<h2>3.3 Claude Process Lifecycle States</h2>
+
+<p>agent ของคุณจะอยู่หนึ่งใน 4 สถานะตลอดเวลา:</p>
+
+<div class="state-card alive">
+    <h4>① Alive + Idle — พร้อมรับ input</h4>
+    <p>Claude prompt แสดง — ไม่มี output กำลังเขียน, ไม่มี typing animation</p>
+    <p>verify: <code>tmux capture-pane -t myoracle -p | tail -5</code> เห็น prompt indicator (เช่น <code>&gt;</code> หรือ blinking cursor)</p>
+</div>
+
+<div class="state-card idle">
+    <h4>② Alive + Working — กำลังประมวลผล</h4>
+    <p>เห็น "Thinking..." หรือ tool call output กำลังออกมาเป็นช่วงๆ</p>
+    <p>ถ้า dispatch ข้อความตอนนี้ผ่าน <code>tmux send-keys</code> — input อาจ interrupt หรือถูกเก็บไว้รอ</p>
+    <p>verify: ดู context indicator (เช่น <code>(45k/200k)</code>) ขยับขึ้นเรื่อยๆ = ยังประมวลผล</p>
+</div>
+
+<div class="state-card full">
+    <h4>③ Alive แต่ Context Full — ใกล้ /clear</h4>
+    <p>Context indicator ขึ้นใกล้ limit (เช่น <code>(180k/200k)</code> หรือ 90%+)</p>
+    <p>Symptom: agent ตอบช้าลง, อาจไม่จำสิ่งที่บอกไปก่อนหน้า, error "context limit exceeded"</p>
+    <p>Action: <code>/forward</code> (เซฟ context) → <code>/clear</code> (รีเซ็ต)</p>
+</div>
+
+<div class="state-card dead">
+    <h4>④ Dead — process หายไปแล้ว</h4>
+    <p>tmux pane ยังอยู่แต่ไม่มี claude process ภายใน — pane แสดง shell prompt (<code>$</code> หรือ <code>#</code>) แทน Claude prompt</p>
+    <p>Symptom: <code>maw hey</code> ไม่ทำงาน, Discord plugin ไม่ตอบ, ติด zombie</p>
+    <p>verify: <code>pstree -p</code> ของ tmux pane PID — ไม่เห็น claude child</p>
+</div>
+
+<h2>3.4 ตรวจสถานะ — ทุกชั้น</h2>
+
+<h3>Layer 1: tmux session มีไหม</h3>
+<pre><code>tmux list-sessions | grep myoracle
+# myoracle: 1 windows (created ...) [80x24]
+# ถ้าไม่เห็น = session หาย (server reboot, manual kill)</code></pre>
+
+<h3>Layer 2: pane มี claude process ไหม</h3>
+<pre><code># ดึง PID ของ pane
+PANE_PID=$(tmux list-panes -t myoracle -F '#{pane_pid}')
+echo "Pane PID: $PANE_PID"
+
+# ดู children — ถ้ามี claude = alive
+pstree -p $PANE_PID
+# bash(12345)─┬─claude(12346)
+#             └─...</code></pre>
+
+<h3>Layer 3: claude สมบูรณ์ไหม</h3>
+<pre><code># Capture last lines ของ pane content
+tmux capture-pane -t myoracle -p | tail -20
+
+# Patterns:
+# "Claude>" หรือ prompt indicator → alive idle
+# "Thinking..." → working
+# "$" หรือ "#" → dead (claude หาย)
+# "(180k/200k)" → context full</code></pre>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — สถานะ</span>
+    <ul>
+        <li>☐ tmux session exists</li>
+        <li>☐ pane PID มี claude child (pstree)</li>
+        <li>☐ pane content แสดง Claude prompt (ไม่ใช่ shell)</li>
+        <li>☐ context % &lt; 80%</li>
+    </ul>
+    <p>ทั้ง 4 ผ่าน = agent alive + idle + ready</p>
+</div>
+
+<h2>3.5 ทำให้ agent ตื่นเองหลัง reboot — systemd</h2>
+
+<p>tmux session หายตอน reboot — ใช้ systemd ปลุกขึ้นใหม่:</p>
+
+<pre><code># /etc/systemd/system/oracle-myagent.service
+[Unit]
+Description=Oracle Agent - myoracle
+After=network.target
+
+[Service]
+Type=forking
+User=youruser
+ExecStart=/usr/bin/tmux new-session -d -s myoracle "claude --model opus"
+ExecStop=/usr/bin/tmux kill-session -t myoracle
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+
+<pre><code># Enable + start
+sudo systemctl daemon-reload
+sudo systemctl enable oracle-myagent
+sudo systemctl start oracle-myagent
+
+# Verify
+systemctl status oracle-myagent
+# Active: active (exited)
+tmux list-sessions
+# myoracle: ...</code></pre>
+
+<div class="callout callout-warning">
+    <strong>Type=forking + RemainAfterExit=yes:</strong> เพราะ <code>tmux new-session -d</code> exit ทันทีหลัง spawn — บอก systemd ว่า "exit ปกติ ไม่ใช่ failure" และอย่า restart ทันที
+</div>
+
+<h2>3.6 Watchdog — auto-respawn ถ้า claude ตาย</h2>
+
+<p>tmux session ยังอยู่แต่ claude process ตายภายใน — ใช้ cron watchdog เช็คทุก 1-2 นาที:</p>
+
+<pre><code># /usr/local/bin/agent-watchdog.sh
+#!/bin/bash
+AGENT="myoracle"
+PANE_PID=$(tmux list-panes -t "$AGENT" -F '#{pane_pid}' 2>/dev/null)
+
+if [ -z "$PANE_PID" ]; then
+    # session หาย — ทำใหม่
+    tmux new-session -d -s "$AGENT" "claude --model opus"
+    logger "watchdog: spawned $AGENT (no session)"
+    exit 0
+fi
+
+# session มี — เช็คว่า claude alive ไหม
+if ! pgrep -P "$PANE_PID" claude &gt;/dev/null; then
+    # pane มี shell แต่ไม่มี claude
+    tmux send-keys -t "$AGENT" "claude --model opus" Enter
+    logger "watchdog: respawned claude in $AGENT"
+fi</code></pre>
+
+<pre><code># Crontab — เช็คทุก 2 นาที
+*/2 * * * * /usr/local/bin/agent-watchdog.sh</code></pre>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — auto-recovery</span>
+    <ol>
+        <li>☐ Spawn agent → verify alive (3.4)</li>
+        <li>☐ Kill claude inside pane: <code>tmux send-keys -t myoracle "exit" Enter</code></li>
+        <li>☐ ภายใน 2 นาที — claude เกิดใหม่ (cron watchdog)</li>
+        <li>☐ Reboot ทั้งเครื่อง — หลัง boot กลับ session มาเอง (systemd)</li>
+    </ol>
+</div>
+
+<h2>3.7 Common Lifecycle Issues</h2>
+
+<h3>Issue: tmux send-keys ไม่ work — pane busy</h3>
+<pre><code># Symptom: maw hey หรือ tmux send-keys ขึ้น "user typing"
+# Cause: agent กำลัง working หรือ user (ตัวเอง) typing อยู่ในอีก session
+# Fix:
+- รอให้ idle (capture-pane เห็น prompt)
+- หรือ tmux send-keys ... Enter (force) ถ้าจำเป็น (ระวัง interrupt)</code></pre>
+
+<h3>Issue: agent context full ตอน reboot</h3>
+<pre><code># Symptom: หลัง reboot agent ตื่น แต่ขึ้น "context limit" ทันที
+# Cause: หลัง reboot, agent โหลด session เก่าที่เต็มอยู่
+# Fix: /clear ก่อน reboot เสมอ (วาง /forward ไว้ก่อน)
+# Pattern: pre-reboot discipline (CH.06 จะลึกกว่านี้)</code></pre>
+
+<h3>Issue: zombie tmux session</h3>
+<pre><code># Symptom: tmux ls เห็น session แต่ attach ไม่ได้ (hangs)
+# Cause: tmux server bug หรือ corrupt state
+# Fix:
+tmux kill-server                    # ระวัง — ปิด session ทุกตัว
+# หรือ
+tmux kill-session -t myoracle</code></pre>
+
+<h3>Issue: agent ตื่นแต่ /clear ไม่หาย context</h3>
+<pre><code># Symptom: /clear ทำงาน แต่ pane indicator ยังเห็น context %
+# Cause: /clear แค่ทำ session ใหม่ — model flag (เช่น --model opus[1m])
+#        ที่ pin ตอน start ไม่เปลี่ยน, context ใหม่ก็ยังเหมือนเดิม
+# Fix: ถ้าต้องเปลี่ยน model — kill claude PID + watchdog respawn</code></pre>
+
+<h2>3.8 The 5 Rules ของ Process Lifecycle</h2>
+
+<ol>
+    <li><strong>1 agent = 1 tmux session</strong> — แยก session ต่อ agent ห้ามแชร์</li>
+    <li><strong>ตั้งชื่อ session = role</strong> — เช่น "orchestrator" ไม่ใช่ "session1"</li>
+    <li><strong>Detach อย่า exit</strong> — Ctrl-B d เก็บ session ไว้</li>
+    <li><strong>Watchdog + systemd</strong> — ครอบ 2 ชั้น (process die VS reboot)</li>
+    <li><strong>Verify ทุกชั้น</strong> — session ✓ pane ✓ claude ✓ context ✓</li>
+</ol>
+
+<h2>3.9 Checklist สรุป</h2>
+
+<ol>
+    <li>☐ Spawn ผ่าน <code>tmux new-session -d -s &lt;name&gt;</code></li>
+    <li>☐ Detach ผ่าน <code>Ctrl-B d</code> (ไม่ใช่ exit)</li>
+    <li>☐ Verify alive: 4-layer check (3.4)</li>
+    <li>☐ systemd unit สำหรับ auto-spawn หลัง reboot</li>
+    <li>☐ Cron watchdog สำหรับ in-session respawn</li>
+    <li>☐ Test: kill claude → ดู watchdog respawn ภายใน 2 นาที</li>
+    <li>☐ Test: reboot → ดู systemd spawn session ใหม่</li>
+    <li>☐ Pre-reboot: /forward + /clear ก่อน planned reboot</li>
+</ol>
+
+<div class="callout">
+    <strong>บทต่อไป:</strong> CH.04 จะรวม mental model + lifecycle เข้าด้วยกัน — multi-agent fleet routing คุยกันยังไงโดยไม่ duplicate ไม่หลุด
+</div>
+
+</div>
+
+<div class="nav" style="border-top: 1px solid #333; border-bottom: none;">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch04.html">CH.04 Multi-Agent Fleet Routing →</a>
+</div>
+
+</body>
+</html>

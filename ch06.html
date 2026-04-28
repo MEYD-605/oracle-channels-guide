@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CH.06 Operations + Channel Comparison</title>
+    <style>
+        :root { --bg: #1a1a2e; --surface: #16213e; --card: #0f3460; --accent: #e94560; --text: #eee; --muted: #aaa; --code-bg: #0d1117; --success: #3fb950; --warning: #d29922; --danger: #f85149; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.8; }
+        .nav { padding: 15px 20px; background: var(--surface); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .nav a { color: var(--accent); text-decoration: none; font-size: 0.9em; }
+        .container { max-width: 800px; margin: 0 auto; padding: 40px 20px; }
+        h1 { font-size: 2em; margin-bottom: 10px; color: var(--accent); }
+        h2 { font-size: 1.4em; margin: 35px 0 15px; color: var(--accent); padding-bottom: 8px; border-bottom: 1px solid #333; }
+        h3 { font-size: 1.1em; margin: 25px 0 10px; color: var(--warning); }
+        h4 { font-size: 1em; margin: 18px 0 8px; color: var(--success); }
+        p { margin: 12px 0; }
+        .subtitle { color: var(--muted); font-size: 1.1em; margin-bottom: 30px; }
+        code { background: var(--code-bg); padding: 2px 6px; border-radius: 3px; font-size: 0.9em; }
+        pre { background: var(--code-bg); padding: 15px 20px; border-radius: 8px; overflow-x: auto; margin: 15px 0; border-left: 3px solid var(--accent); }
+        pre code { padding: 0; background: none; }
+        .callout { background: var(--surface); border-left: 4px solid var(--accent); padding: 15px 20px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+        .callout-success { border-left-color: var(--success); }
+        .callout-warning { border-left-color: var(--warning); }
+        .callout-danger { border-left-color: var(--danger); }
+        ul, ol { margin: 12px 0; padding-left: 25px; }
+        li { margin: 6px 0; }
+        .verify-box { background: var(--card); border: 1px dashed var(--success); border-radius: 8px; padding: 15px 20px; margin: 25px 0; }
+        .verify-box .verify-tag { color: var(--success); font-weight: bold; font-size: 0.85em; letter-spacing: 1px; margin-bottom: 8px; display: inline-block; }
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; background: var(--surface); border-radius: 8px; overflow: hidden; font-size: 0.92em; }
+        th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid #333; vertical-align: top; }
+        th { background: var(--card); color: var(--accent); }
+    </style>
+</head>
+<body>
+
+<div class="nav">
+    <a href="index.html">← สารบัญ</a>
+    <span style="color: var(--muted); font-size: 0.85em;">บทสุดท้าย</span>
+</div>
+
+<div class="container">
+
+<h1>CH.06 Operations + Channel Comparison</h1>
+<p class="subtitle">เก็บไปใช้ — logs, heartbeat, handoff + decision matrix Discord vs queue vs inbox</p>
+
+<div class="callout">
+    <strong>หัวใจของบทนี้:</strong> 2 ส่วน — (1) operations daily ของ Oracle Council (อ่าน log, เช็ค heartbeat, ทำ handoff) (2) decision matrix เลือก channel ให้ถูกกับงาน — เลือกผิด = เปลือง token หรือข้อมูลหายเร็ว
+</div>
+
+<h2>6.1 Daily Operations — 3 อย่างที่ต้องทำ</h2>
+
+<h3>1. Logs — รู้ว่าเกิดอะไรขึ้น</h3>
+<h3>2. Heartbeat — รู้ว่า agent alive</h3>
+<h3>3. Handoff — รู้ว่า session ก่อนทำอะไรค้างไว้</h3>
+
+<p>ใน fleet ที่มีหลาย agent — ขาด 1 ใน 3 = ปัญหาสะสมจนระเบิด</p>
+
+<h2>6.2 Operations Part 1: Logs</h2>
+
+<h3>Logs ที่ต้องรู้ใน Oracle Council</h3>
+
+<table>
+    <tr><th>Log Type</th><th>Path / Command</th><th>เมื่อต้องดู</th></tr>
+    <tr>
+        <td>tmux pane content</td>
+        <td><code>tmux capture-pane -t &lt;session&gt; -p</code></td>
+        <td>agent ตอบยังไง / state ปัจจุบัน</td>
+    </tr>
+    <tr>
+        <td>Claude session log</td>
+        <td><code>~/.claude/projects/&lt;path&gt;/*.jsonl</code></td>
+        <td>tool calls + response history</td>
+    </tr>
+    <tr>
+        <td>Plugin logs</td>
+        <td><code>~/.claude/plugins/&lt;name&gt;/logs/</code></td>
+        <td>plugin error, connection issue</td>
+    </tr>
+    <tr>
+        <td>System logs (systemd)</td>
+        <td><code>journalctl -u oracle-myagent --since "10 min ago"</code></td>
+        <td>service start/stop, crash</td>
+    </tr>
+    <tr>
+        <td>Watchdog logs</td>
+        <td><code>journalctl -t agent-watchdog</code></td>
+        <td>respawn events</td>
+    </tr>
+    <tr>
+        <td>Agent's own activity log</td>
+        <td><code>&lt;workspace&gt;/ψ/activity.log</code></td>
+        <td>agent self-record (manual)</td>
+    </tr>
+</table>
+
+<h3>Reading Pattern — what to look for</h3>
+
+<pre><code># Recent errors across all logs
+journalctl --since "1 hour ago" | grep -iE "error|warn|fail" | head -20
+
+# Agent activity (Claude side)
+ls -lat ~/.claude/projects/&lt;path&gt;/*.jsonl | head -3
+# read latest .jsonl — เห็น tool calls + assistant responses
+
+# Plugin connection issues
+tail -50 ~/.claude/plugins/discord/logs/*.log | grep -iE "disconnect|401|timeout"</code></pre>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — log infrastructure ทำงาน</span>
+    <ul>
+        <li>☐ <code>journalctl</code> เห็น service log ของแต่ละ agent</li>
+        <li>☐ Plugin log directory มี log file ไม่เก่ากว่า 1 ชั่วโมง</li>
+        <li>☐ Agent activity log update ตามจริง (ไม่ใช่ stale)</li>
+        <li>☐ Disk space — log ไม่บวมเกิน 1GB ต่อ agent (rotate ทำงาน?)</li>
+    </ul>
+</div>
+
+<h2>6.3 Operations Part 2: Heartbeat</h2>
+
+<p>"agent alive ไหม" ต้องเช็คได้เร็ว ไม่ต้องเปิด tmux ทุกครั้ง:</p>
+
+<h3>Manual heartbeat — script เดียว</h3>
+
+<pre><code># /usr/local/bin/fleet-health.sh
+#!/bin/bash
+AGENTS=("orchestrator" "developer" "secretary")
+
+for a in "${AGENTS[@]}"; do
+    # Layer 1: tmux session
+    if ! tmux has-session -t "$a" 2>/dev/null; then
+        echo "[$a] DEAD — no tmux session"; continue
+    fi
+
+    # Layer 2: pane has claude
+    PANE_PID=$(tmux list-panes -t "$a" -F '#{pane_pid}')
+    if ! pgrep -P "$PANE_PID" claude &gt;/dev/null; then
+        echo "[$a] DEAD — no claude in pane"; continue
+    fi
+
+    # Layer 3: pane content has Claude prompt
+    LAST=$(tmux capture-pane -t "$a" -p | tail -3)
+    if echo "$LAST" | grep -qE '\$\s*$|#\s*$'; then
+        echo "[$a] DEAD — shell prompt only"; continue
+    fi
+
+    # Layer 4: context not full
+    CTX=$(echo "$LAST" | grep -oE '\([0-9]+k/[0-9]+k\)' | head -1)
+    echo "[$a] ALIVE — ctx $CTX"
+done</code></pre>
+
+<pre><code># Run manually
+fleet-health.sh
+# [orchestrator] ALIVE — ctx (45k/200k)
+# [developer]    ALIVE — ctx (18k/200k)
+# [secretary]    DEAD — no claude in pane    ← respawn
+
+# Or schedule via cron + alert
+*/5 * * * * /usr/local/bin/fleet-health.sh | grep DEAD | mail -s "fleet alert" admin@example.com</code></pre>
+
+<h3>Automated heartbeat — ใน Discord</h3>
+
+<p>ให้ designated low-cost agent (เช่น secretary) post fleet status ทุก N ชั่วโมง:</p>
+
+<pre><code># Pattern (pseudocode in agent's CLAUDE.md):
+"Every 6 hours, run fleet-health.sh and post summary to #fleet-status"
+
+# Discord post format:
+🛡️ Fleet Status (16:00)
+✅ orchestrator (ctx 45%)
+✅ developer (ctx 18%)
+⚠️ secretary (ctx 92% — needs /forward)</code></pre>
+
+<div class="callout callout-warning">
+    <strong>กฎ cost:</strong> heartbeat ห้ามไป channel ที่ Opus agent subscribe (อ่านเปลือง) → designated low-cost agent post → channel ที่ตัวเองเป็นเจ้าเดียว หรือ channel เฉพาะ heartbeat
+</div>
+
+<h2>6.4 Operations Part 3: Handoff</h2>
+
+<p>เมื่อ agent ใกล้ context full (&gt; 75%) หรือก่อน reboot — handoff ให้ session ถัดไปรู้ว่ากำลังทำอะไรอยู่:</p>
+
+<h3>Handoff format</h3>
+
+<pre><code># &lt;workspace&gt;/ψ/inbox/handoff/2026-04-28_15-30_topic-slug.md
+
+# Handoff: &lt;Topic Name&gt;
+
+📡 Session: &lt;short ID&gt; | &lt;repo&gt; | &lt;duration&gt;
+**Date**: 2026-04-28 15:30
+**Closing reason**: context 78%, planned /clear
+
+## What We Did
+- &lt;achievement 1&gt; (with file paths if relevant)
+- &lt;achievement 2&gt;
+
+## Pending
+- [ ] &lt;item 1&gt; (priority + reason)
+- [ ] &lt;item 2&gt;
+
+## Next Session
+- [ ] /recap — load this handoff
+- [ ] &lt;specific first action&gt;
+
+## Key Files Modified
+- &lt;path1&gt; (what changed)
+- &lt;path2&gt;</code></pre>
+
+<h3>Handoff workflow</h3>
+
+<ol>
+    <li><strong>Trigger</strong>: context &gt; 70% หรือ Bo สั่ง <code>/forward</code></li>
+    <li><strong>Write</strong> handoff file ใน <code>ψ/inbox/handoff/</code></li>
+    <li><strong>Commit</strong> (ถ้า workspace มี git)</li>
+    <li><strong>/clear</strong> — reset context</li>
+    <li><strong>/recap</strong> ใน session ใหม่ — load handoff + state</li>
+</ol>
+
+<div class="verify-box">
+    <span class="verify-tag">✓ VERIFY — handoff usable</span>
+    <ul>
+        <li>☐ Handoff file มี <em>ตัวเลข</em> (ไม่ใช่ "ทำเยอะแยะ")</li>
+        <li>☐ Pending items เป็น actionable (ไม่ใช่ "review more")</li>
+        <li>☐ Next session ระบุ first action ชัดเจน</li>
+        <li>☐ Test: open handoff โดย session อื่นที่ไม่มี context — เข้าใจได้ไหม?</li>
+    </ul>
+</div>
+
+<h2>6.5 Channel Decision Matrix</h2>
+
+<p>เครื่องมือ 3 ตัวที่ Oracle Council ใช้สื่อสาร:</p>
+
+<table>
+    <tr>
+        <th></th>
+        <th>Discord</th>
+        <th>Inter-agent queue<br>(e.g. maw hey)</th>
+        <th>file inbox<br>(ψ/inbox/)</th>
+    </tr>
+    <tr>
+        <td><strong>Sync/Async</strong></td>
+        <td>~real-time (1-2s)</td>
+        <td>real-time (&lt; 100ms)</td>
+        <td>async (poll-based)</td>
+    </tr>
+    <tr>
+        <td><strong>Persistence</strong></td>
+        <td>Discord history (long)</td>
+        <td>tmux buffer (volatile)</td>
+        <td>filesystem (long)</td>
+    </tr>
+    <tr>
+        <td><strong>Visibility</strong></td>
+        <td>Bo + ทุก agent ใน channel</td>
+        <td>1 target agent</td>
+        <td>1 target agent (filename ระบุ)</td>
+    </tr>
+    <tr>
+        <td><strong>Cost (read)</strong></td>
+        <td>N agents × tokens</td>
+        <td>1 agent × tokens</td>
+        <td>1 agent × tokens (ตอน poll)</td>
+    </tr>
+    <tr>
+        <td><strong>Latency tolerance</strong></td>
+        <td>seconds OK</td>
+        <td>requires agent idle</td>
+        <td>minutes OK</td>
+    </tr>
+    <tr>
+        <td><strong>External users</strong></td>
+        <td>✅ Bo ใช้ตรงๆ</td>
+        <td>❌ internal only</td>
+        <td>❌ internal only</td>
+    </tr>
+    <tr>
+        <td><strong>Failure mode</strong></td>
+        <td>API down → ส่งไม่ได้</td>
+        <td>pane busy → block</td>
+        <td>filesystem → reliable</td>
+    </tr>
+</table>
+
+<h3>เลือกอันไหนกับงานอะไร</h3>
+
+<table>
+    <tr><th>Use Case</th><th>เลือก</th><th>เหตุผล</th></tr>
+    <tr>
+        <td>Bo คุย agent (ทั่วไป)</td>
+        <td><strong>Discord</strong></td>
+        <td>Bo เป็น external user; persistent history</td>
+    </tr>
+    <tr>
+        <td>Bo announce ทั้ง fleet (reboot, deploy)</td>
+        <td><strong>Discord</strong> (multi-agent ch)</td>
+        <td>broadcast + Bo เห็น</td>
+    </tr>
+    <tr>
+        <td>Agent A ขอข้อมูล agent B (sync)</td>
+        <td><strong>Inter-agent queue</strong></td>
+        <td>1-on-1, ไม่เปลืองคนอื่น, fast</td>
+    </tr>
+    <tr>
+        <td>Agent dispatch task (with deadline)</td>
+        <td><strong>Inter-agent queue</strong></td>
+        <td>direct + low latency</td>
+    </tr>
+    <tr>
+        <td>Pre-/clear handoff</td>
+        <td><strong>file inbox</strong></td>
+        <td>persistent, agent ใหม่ poll/recap ได้</td>
+    </tr>
+    <tr>
+        <td>Async: agent A done → notify B (B ไม่ urgent)</td>
+        <td><strong>file inbox</strong></td>
+        <td>ไม่ต้อง agent B alive ตอนส่ง</td>
+    </tr>
+    <tr>
+        <td>Knowledge sharing (cross-session)</td>
+        <td><strong>arra-oracle</strong> (separate)</td>
+        <td>structured, searchable, attributed</td>
+    </tr>
+    <tr>
+        <td>Recurring fleet status</td>
+        <td><strong>Discord</strong> (low-cost agent only)</td>
+        <td>visible, but cost-aware</td>
+    </tr>
+</table>
+
+<h2>6.6 Anti-Pattern — เลือกผิด</h2>
+
+<table>
+    <tr><th>ทำผิด</th><th>ปัญหา</th><th>เปลี่ยนเป็น</th></tr>
+    <tr>
+        <td>Discord สำหรับ peer dispatch</td>
+        <td>เปลือง read tokens N agents</td>
+        <td>inter-agent queue</td>
+    </tr>
+    <tr>
+        <td>maw hey สำหรับ Bo announcement</td>
+        <td>Bo ไม่เห็น (ไม่ใช่ user ใน queue)</td>
+        <td>Discord</td>
+    </tr>
+    <tr>
+        <td>file inbox สำหรับ urgent peer chat</td>
+        <td>latency: agent ไม่ poll = ช้า</td>
+        <td>inter-agent queue</td>
+    </tr>
+    <tr>
+        <td>Discord สำหรับ handoff</td>
+        <td>history ยาว, hard to recap</td>
+        <td>file inbox + structured handoff format</td>
+    </tr>
+    <tr>
+        <td>arra-oracle สำหรับ message ระหว่าง agent</td>
+        <td>over-engineered, slow</td>
+        <td>queue (real-time) หรือ inbox (async)</td>
+    </tr>
+</table>
+
+<h2>6.7 Daily Ops Checklist</h2>
+
+<ol>
+    <li>☐ <strong>Morning</strong>: <code>fleet-health.sh</code> — ทุก agent alive?</li>
+    <li>☐ <strong>Morning</strong>: ดู overnight logs — มี error/warning ใหม่ไหม</li>
+    <li>☐ <strong>During day</strong>: monitor context % ของ heavy agents — &gt; 70% = trigger /forward</li>
+    <li>☐ <strong>During day</strong>: ก่อนแต่ละ session change — handoff file written</li>
+    <li>☐ <strong>End of day</strong>: stale handoff cleanup — archive ที่เก่ากว่า 7 วัน</li>
+    <li>☐ <strong>Weekly</strong>: log rotation — disk usage ไม่บวม</li>
+    <li>☐ <strong>Weekly</strong>: review duplicate replies / failed dispatches — pattern emerging?</li>
+</ol>
+
+<h2>6.8 Pre-Reboot Discipline</h2>
+
+<p>ก่อน planned reboot ทุกครั้ง:</p>
+
+<ol>
+    <li><strong>Notify all agents</strong> — Discord (multi-agent ch) + maw hey</li>
+    <li><strong>Wait for ack</strong> — แต่ละ agent confirm ready</li>
+    <li><strong>/forward + /clear</strong> ทุก agent — context ค้างไม่ดี (อาจ saturate post-reboot)</li>
+    <li><strong>Verify handoff files exist</strong> ก่อน reboot</li>
+    <li><strong>Reboot</strong></li>
+    <li><strong>Post-reboot</strong>: each agent /recap → load handoff → standby</li>
+    <li><strong>Verify fleet</strong>: <code>fleet-health.sh</code> แล้ว Bo ดู Discord — ทุก agent report alive</li>
+</ol>
+
+<div class="callout callout-warning">
+    <strong>หลัก:</strong> ถ้ารู้ว่าจะ reboot — /forward ทันที ไม่ต้องรอใครสั่ง agent ที่มี context สูงควรริเริ่มเอง
+</div>
+
+<h2>6.9 Master Checklist — Channels Guide</h2>
+
+<p>จบเล่ม สรุปสิ่งที่ควรทำได้หลังอ่านครบ:</p>
+
+<ol>
+    <li>☐ <strong>CH.01</strong>: แยก channel/agent/policy ในใจ — รู้ว่าปัญหาอยู่ชั้นไหน</li>
+    <li>☐ <strong>CH.02</strong>: ตั้ง single agent + Discord ได้ ภายใน 15 นาที</li>
+    <li>☐ <strong>CH.03</strong>: รู้ lifecycle states 4 อย่าง + verify ทุกขั้น</li>
+    <li>☐ <strong>CH.04</strong>: scale fleet หลาย agent โดยไม่ duplicate / ไม่หลุด</li>
+    <li>☐ <strong>CH.05</strong>: handle 3 failure modes ด้วย 5-step pattern</li>
+    <li>☐ <strong>CH.06</strong>: เลือก channel ให้ถูก + run daily ops</li>
+</ol>
+
+<div class="callout callout-success">
+    <strong>จบเล่ม:</strong> เครื่องมือทั้งหมดที่กล่าวมา (Discord MCP plugin, tmux, inter-agent queue, file inbox) — แต่ละอันถูก designed สำหรับ use case เฉพาะ ใช้ผิดที่ = เปลืองหรือเสียหาย ใช้ถูกที่ = fleet ทำงาน smooth
+    <p style="margin-top: 10px;">ถ้าเล่มนี้ช่วยให้ <em>ครั้งหน้าคุณรู้ว่าจะแก้ที่ชั้นไหน</em> — ก็ถือว่าเล่มนี้ทำหน้าที่แล้วครับ 🛡️</p>
+</div>
+
+</div>
+
+<div class="nav" style="border-top: 1px solid #333; border-bottom: none;">
+    <a href="index.html">← สารบัญ</a>
+    <a href="ch01.html">กลับไปต้นเล่ม →</a>
+</div>
+
+</body>
+</html>
